@@ -140,7 +140,12 @@ public class EventDatabaseWriter(IServiceProvider serviceProvider) : DLRWrapper
           LeagueEventId = leagueEventId,
           StartTime = eventObj is Tournament t ? t.StartTime : startTime
         };
-        if ((eventObj is League league ? league.ActiveDeck : eventObj.RegisteredDeck) is Deck deck)
+        // Prefer the saved deck the user joined with (MTGO's DeckUsedToJoin). A league's
+        // ActiveDeck is MTGO's locked league copy and may not have a positive NetDeckId.
+        Deck? eventDeck = eventObj.RegisteredDeck;
+        if (eventDeck is not { NetDeckId: > 0 } && eventObj is League league)
+          eventDeck = league.ActiveDeck;
+        if (eventDeck is Deck deck)
         {
           var deckService =
             scope.ServiceProvider.GetRequiredService<CollectionDeckService>();
