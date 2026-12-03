@@ -1086,6 +1086,52 @@ public sealed class CollectionDeckService(
     return result;
   }
 
+  /// <summary>
+  /// Returns the main deck quantities (by catalog ID) of a deck revision by
+  /// replaying its stored history only. Unlike <see cref="GetRevisionsAsync"/>,
+  /// this does not hydrate catalog metadata from the Videre API, so callers that
+  /// only need catalog IDs and quantities (such as sideboard diffs inside MTGO
+  /// event callbacks) never wait on the network.
+  /// </summary>
+  public async Task<Dictionary<int, int>?> GetRevisionMainDeckAsync(
+    long revisionId,
+    CancellationToken cancellationToken = default)
+  {
+    await databaseReadiness.WaitAsync(cancellationToken);
+    await using var scope = scopeFactory.CreateAsyncScope();
+    var context = scope.ServiceProvider.GetRequiredService<CollectionContext>();
+
+    var target = await context.CardGroupingRevisions.AsNoTracking()
+      .Include(revision => revision.CardGrouping)
+      .Where(revision => revision.Id == revisionId &&
+        revision.RevisionType != CardGroupingRevisionType.Deleted &&
+        (revision.CardGrouping.Kind == CardGroupingKind.Deck ||
+          revision.CardGrouping.Kind == CardGroupingKind.EventDeck))
+      .SingleOrDefaultAsync(cancellationToken);
+    if (target == null) return null;
+
+    long? snapshotId = await context.CardGroupingRevisions.AsNoTracking()
+      .Where(revision => revision.CardGroupingId == target.CardGroupingId &&
+        revision.Id <= target.Id &&
+        revision.RevisionType == CardGroupingRevisionType.Snapshot)
+      .MaxAsync(revision => (long?)revision.Id, cancellationToken);
+    if (snapshotId == null) return null;
+
+    var revisions = await context.CardGroupingRevisions.AsNoTracking()
+      .Where(revision => revision.CardGroupingId == target.CardGroupingId &&
+        revision.Id >= snapshotId.Value &&
+        revision.Id <= target.Id)
+      .OrderBy(revision => revision.Id)
+      .ToListAsync(cancellationToken);
+
+    CardGroupingState? state =
+      CollectionHistoryWriter.Replay(target.CardGrouping, revisions);
+    return state?.Items
+      .Where(item => item.Region == (int)DeckRegion.MainDeck && item.Quantity > 0)
+      .GroupBy(item => item.CatalogId)
+      .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
+  }
+
   public async Task<IReadOnlyDictionary<long, long>> GetCardGroupingIdsAsync(
     IEnumerable<long> revisionIds,
     CancellationToken cancellationToken = default)

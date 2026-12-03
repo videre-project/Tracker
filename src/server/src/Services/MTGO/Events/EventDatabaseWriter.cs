@@ -216,12 +216,11 @@ public class EventDatabaseWriter(IServiceProvider serviceProvider) : DLRWrapper
         .FirstOrDefault();
       if (revisionId is not long id) return null;
 
+      // Read only catalog IDs and quantities: this runs inside MatchTracker's
+      // sideboarding callback, which must not wait on Videre catalog requests.
       var deckService =
         scope.ServiceProvider.GetRequiredService<CollectionDeckService>();
-      var deck = deckService.GetRevisionAsync(id).GetAwaiter().GetResult();
-      return deck?.Mainboard
-        .GroupBy(card => card.catalogId)
-        .ToDictionary(group => group.Key, group => group.Sum(card => card.quantity));
+      return deckService.GetRevisionMainDeckAsync(id).GetAwaiter().GetResult();
     }
     catch (Exception ex)
     {
