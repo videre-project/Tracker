@@ -441,6 +441,11 @@ public partial class DecksController : APIController
         .Where(revision => revision.CardGroupingId == deck.CardGroupingId &&
           revision.RevisionType != CardGroupingRevisionType.Deleted)
         .Select(revision => (long?)revision.Id).MaxAsync() ?? deck.RevisionId,
+      // Card edits only accept saved decks; event decks are read-only snapshots.
+      IsReadOnly = await collection.CardGroupings
+        .Where(grouping => grouping.Id == deck.CardGroupingId)
+        .Select(grouping => grouping.Kind != CardGroupingKind.Deck)
+        .FirstOrDefaultAsync(),
       NetDeckId = deck.NetDeckId,
       Name = deck.Name,
       Format = deck.Format,

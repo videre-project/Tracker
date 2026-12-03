@@ -4846,6 +4846,11 @@ export interface components {
              * @description The latest revision, used to prevent edits to an older immutable snapshot.
              */
             currentRevisionId: number;
+            /**
+             * @description True when the deck's cards cannot be edited, such as an event deck
+             *     snapshot recorded for an MTGO event without a saved collection deck.
+             */
+            isReadOnly: boolean;
             /** Format: int32 */
             netDeckId: number;
             name: string;
