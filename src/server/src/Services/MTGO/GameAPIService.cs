@@ -446,7 +446,7 @@ public static class GameAPIService
         if (match.IsComplete) RemoveActiveMatch(match.Id);
         return;
       }
-      MatchTracker tracker = new(match, _dbWriter);
+      MatchTracker tracker = new(match, eventId, _dbWriter);
       _matchTrackers.TryAdd(match.Id, tracker);
       ReconcileCompletedGameResults(match);
       if (match.IsComplete)

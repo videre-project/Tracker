@@ -51,11 +51,11 @@ public sealed class CollectionContext(DbContextOptions<CollectionContext> option
       {
         table.HasCheckConstraint(
           "CK_CardGroupings_Kind",
-          "Kind IN (0, 1, 2, 3)");
+          "Kind IN (0, 1, 2, 3, 4)");
         table.HasCheckConstraint(
           "CK_CardGroupings_NetDeckId",
           "(Kind = 0 AND NetDeckId = 0) OR " +
-          "(Kind IN (1, 2, 3) AND NetDeckId > 0)");
+          "(Kind IN (1, 2, 3, 4) AND NetDeckId > 0)");
         table.HasCheckConstraint(
           "CK_CardGroupings_CollectionMetadata",
           "Kind <> 0 OR " +

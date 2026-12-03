@@ -28,7 +28,8 @@ public partial class DecksController
     if (clientProvider.CurrentUser is not { } account) return BadRequest("Client not ready.");
     long groupingId = await collection.CardGroupingRevisions.AsNoTracking()
       .Where(revision => revision.Id == revisionId && revision.CardGrouping.AccountId == account.Id &&
-        revision.CardGrouping.Kind == CardGroupingKind.Deck)
+        (revision.CardGrouping.Kind == CardGroupingKind.Deck ||
+          revision.CardGrouping.Kind == CardGroupingKind.EventDeck))
       .Select(revision => revision.CardGroupingId).SingleOrDefaultAsync(cancellationToken);
     if (groupingId == 0) return NotFound();
     var revisions = collection.CardGroupingRevisions.Where(revision => revision.CardGroupingId == groupingId).Select(revision => revision.Id);

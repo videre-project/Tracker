@@ -114,6 +114,10 @@ public class EventDatabaseWriter(IServiceProvider serviceProvider) : DLRWrapper
           }
           eventModel = existingEvent;
           transaction.Commit();
+          // An event recorded before its deck could be resolved (e.g. across a
+          // Tracker restart mid-league) gets another chance here.
+          if (existingEvent.DeckRevisionId == null)
+            TryResolveEventDeck(eventObj, eventId);
           return false;
         }
 
@@ -140,18 +144,10 @@ public class EventDatabaseWriter(IServiceProvider serviceProvider) : DLRWrapper
           LeagueEventId = leagueEventId,
           StartTime = eventObj is Tournament t ? t.StartTime : startTime
         };
-        if ((eventObj is League league ? league.ActiveDeck : eventObj.RegisteredDeck) is Deck deck)
-        {
-          var deckService =
-            scope.ServiceProvider.GetRequiredService<CollectionDeckService>();
-          eventModel.DeckRevisionId = deckService.ResolveRevision(deck);
-        }
-
         context.Events.Add(eventModel);
         context.SaveChanges();
 
         transaction.Commit();
-        return true;
       }
       catch (DbUpdateConcurrencyException ex)
       {
@@ -168,42 +164,138 @@ public class EventDatabaseWriter(IServiceProvider serviceProvider) : DLRWrapper
         eventModel = null;
         return false;
       }
+
+      // Resolve the deck only after the event is committed, so a deck MTGO
+      // cannot provide yet never drops the event (and every match in it).
+      eventModel.DeckRevisionId = TryResolveEventDeck(eventObj, eventId);
+      return true;
     }
   }
 
+  /// <summary>
+  /// Fills in an event's deck if it could not be resolved when the event was
+  /// recorded: DeckUsedToJoin set asynchronously for challenge/bot matches,
+  /// Limited decks built after joining, or a Tracker restart mid-league.
+  /// Pass a match's parent event (league or tournament), or the match itself
+  /// for standalone matches.
+  /// </summary>
   public bool TryBackfillEventDeck(Event eventObj)
   {
-    if (eventObj.RegisteredDeck is not Deck deck) return false;
-
-    using (var scope = serviceProvider.CreateScope())
+    int eventId;
+    try
     {
+      eventId = eventObj.GetDatabaseId();
+      using var scope = serviceProvider.CreateScope();
       var context = scope.ServiceProvider.GetRequiredService<EventContext>();
+      bool missingDeck = context.Events.Any(e =>
+        e.Id == eventId && e.DeckRevisionId == null);
+      if (!missingDeck) return false;
+    }
+    catch (Exception ex)
+    {
+      Log.Error(ex, "Error checking the deck for event {EventId}", eventObj.Id);
+      return false;
+    }
 
+    return TryResolveEventDeck(eventObj, eventId) != null;
+  }
+
+  /// <summary>
+  /// Returns the main deck quantities (by catalog ID) of the deck revision
+  /// recorded for an event, or null if the event has no resolved deck.
+  /// </summary>
+  public Dictionary<int, int>? TryGetEventMainDeck(int eventId)
+  {
+    try
+    {
+      using var scope = serviceProvider.CreateScope();
+      var context = scope.ServiceProvider.GetRequiredService<EventContext>();
+      long? revisionId = context.Events.AsNoTracking()
+        .Where(e => e.Id == eventId)
+        .Select(e => e.DeckRevisionId)
+        .FirstOrDefault();
+      if (revisionId is not long id) return null;
+
+      var deckService =
+        scope.ServiceProvider.GetRequiredService<CollectionDeckService>();
+      var deck = deckService.GetRevisionAsync(id).GetAwaiter().GetResult();
+      return deck?.Mainboard
+        .GroupBy(card => card.catalogId)
+        .ToDictionary(group => group.Key, group => group.Sum(card => card.quantity));
+    }
+    catch (Exception ex)
+    {
+      Log.Error(ex, "Error reading the recorded deck for event {EventId}", eventId);
+      return null;
+    }
+  }
+
+  /// <summary>
+  /// Picks the deck an event was played with: the saved deck the player joined
+  /// with when it has a NetDeckId, otherwise MTGO's league deck, otherwise the
+  /// registered deck as given (for example an auto-swap clone).
+  /// </summary>
+  private static Deck? SelectEventDeck(Event eventObj)
+  {
+    Deck? registered = null;
+    int registeredNetDeckId = 0;
+    try
+    {
+      registered = eventObj.RegisteredDeck;
+      registeredNetDeckId = registered?.NetDeckId ?? 0;
+    }
+    catch { }
+    if (registered != null && registeredNetDeckId > 0) return registered;
+
+    if (eventObj is League league)
+    {
       try
       {
-        using var transaction = context.Database.BeginTransaction();
-
-        int eventId = eventObj.GetDatabaseId();
-
-        var eventModel = context.Events.FirstOrDefault(e => e.Id == eventId);
-        if (eventModel == null || eventModel.DeckRevisionId != null) return false;
-
-        var deckService =
-          scope.ServiceProvider.GetRequiredService<CollectionDeckService>();
-        eventModel.DeckRevisionId = deckService.ResolveRevision(deck);
-        context.SaveChanges();
-        transaction.Commit();
-        Log.Debug(
-          "Backfilled deck revision {DeckRevisionId} for event {EventId}",
-          eventModel.DeckRevisionId,
-          eventId);
-        return true;
+        if (league.ActiveDeck is Deck activeDeck) return activeDeck;
       }
-      catch (Exception ex)
+      catch { }
+    }
+    return registered;
+  }
+
+  /// <summary>
+  /// Resolves and stores the deck revision for an event that has none yet.
+  /// Never throws: a deck that is not available yet (such as a Limited deck
+  /// before it is built) is retried by the match tracker on each game start.
+  /// </summary>
+  private long? TryResolveEventDeck(Event eventObj, int eventId)
+  {
+    Deck? deck = SelectEventDeck(eventObj);
+    if (deck == null) return null;
+
+    try
+    {
+      using var scope = serviceProvider.CreateScope();
+      var deckService =
+        scope.ServiceProvider.GetRequiredService<CollectionDeckService>();
+      long revisionId = deckService.ResolveEventRevision(deck, eventId);
+
+      var context = scope.ServiceProvider.GetRequiredService<EventContext>();
+      var eventModel = context.Events.FirstOrDefault(e => e.Id == eventId);
+      if (eventModel == null) return null;
+      if (eventModel.DeckRevisionId == null)
       {
-        Log.Error(ex, "Error backfilling deck for event {EventId}", eventObj.Id);
-        return false;
+        eventModel.DeckRevisionId = revisionId;
+        context.SaveChanges();
+        Log.Debug(
+          "Resolved deck revision {DeckRevisionId} for event {EventId}",
+          revisionId,
+          eventId);
       }
+      return eventModel.DeckRevisionId;
+    }
+    catch (Exception ex)
+    {
+      Log.Warning(
+        "Could not resolve the deck for event {EventId} yet: {Message}",
+        eventId,
+        ex.Message);
+      return null;
     }
   }
 

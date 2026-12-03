@@ -378,11 +378,14 @@ public sealed class CollectionHistoryWriter
     DateTime observedAt,
     CancellationToken cancellationToken)
   {
+    // Event decks are Tracker-owned snapshots that never appear in a collection
+    // scan, so their absence from MTGO does not mean they were deleted.
     var missing = await context.CardGroupings
       .Where(grouping =>
         grouping.AccountId == accountId &&
         !grouping.IsDeleted &&
-        !grouping.IsLocal)
+        !grouping.IsLocal &&
+        grouping.Kind != CardGroupingKind.EventDeck)
       .ToListAsync(cancellationToken);
     missing.RemoveAll(grouping =>
       seen.Contains((grouping.Kind, grouping.NetDeckId)));

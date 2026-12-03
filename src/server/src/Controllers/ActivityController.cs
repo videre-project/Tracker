@@ -87,9 +87,12 @@ public sealed class ActivityController(
     var eventRevisions = await events.Events.AsNoTracking()
       .Where(item => eventIds.Contains(item.Id) && item.DeckRevisionId != null)
       .ToDictionaryAsync(item => item.Id, item => item.DeckRevisionId!.Value, token);
+    // Project the event's deck in SQL: ToDictionaryAsync's selectors run on the
+    // materialized MatchModel, whose Event navigation is not loaded here.
     var matchRevisions = await events.Matches.AsNoTracking()
       .Where(match => matchIds.Contains(match.Id) && match.Event.DeckRevisionId != null)
-      .ToDictionaryAsync(match => match.Id, match => match.Event.DeckRevisionId!.Value, token);
+      .Select(match => new { match.Id, DeckRevisionId = match.Event.DeckRevisionId!.Value })
+      .ToDictionaryAsync(match => match.Id, match => match.DeckRevisionId, token);
 
     // Unstarted registrations may not have a recorded event yet. Resolve their
     // selected deck by native ID, never by a potentially duplicated deck name.

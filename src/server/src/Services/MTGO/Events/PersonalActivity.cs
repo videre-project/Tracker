@@ -139,8 +139,13 @@ internal static class PersonalActivity
     return new($"league-{league.Id}-{league.CourseId}", league.Id, "league", league.Name,
       league.Format.ToString(), completed ? "completed" : "active", label,
       TotalRounds: league.TotalMatches, Wins: league.Wins, Losses: league.Losses,
-      DeckName: ReadOptional(() => league.ActiveDeck?.Name),
-      Match: match, NetDeckId: ReadOptional(() => league.ActiveDeck?.NetDeckId), CourseId: league.CourseId);
+      DeckName: ReadOptional(() => league.ActiveDeck?.Name ?? league.RegisteredDeck?.Name),
+      // A league's ActiveDeck never has a NetDeckId. The saved deck it was joined
+      // with does, but only until MTGO restarts; after that the deck resolves
+      // through the recorded event's DeckRevisionId instead.
+      Match: match,
+      NetDeckId: ReadOptional(() => league.RegisteredDeck?.NetDeckId is int id and > 0 ? id : (int?)null),
+      CourseId: league.CourseId);
   }
 
   private static PersonalMatchDTO? ReadMatch(Match? match, string username)
