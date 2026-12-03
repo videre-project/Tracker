@@ -105,6 +105,46 @@ public sealed class CollectionDeckService(
       cancellationToken);
   }
 
+  public long ResolveEventRevision(Deck deck, int eventId) =>
+    ResolveEventRevisionAsync(deck, eventId).GetAwaiter().GetResult();
+
+  /// <summary>
+  /// Resolves the deck revision an event was played with. A saved collection
+  /// deck (positive NetDeckId) resolves to its own history; MTGO event decks
+  /// without one (league decks, auto-swap clones, Limited builds) are stored as
+  /// a <see cref="CardGroupingKind.EventDeck"/> snapshot keyed by the event ID.
+  /// </summary>
+  public async Task<long> ResolveEventRevisionAsync(
+    Deck deck,
+    int eventId,
+    CancellationToken cancellationToken = default)
+  {
+    if (deck.NetDeckId > 0)
+      return await ResolveRevisionAsync(deck, cancellationToken);
+
+    await databaseReadiness.WaitAsync(cancellationToken);
+    UserIdentity identity = clientProvider.CurrentUser
+      ?? throw new InvalidOperationException(
+        "Cannot resolve an event deck without an authoritative user identity.");
+
+    CardGroupingState state = snapshotReader.ReadEventDeck(deck, eventId);
+    // A Limited deck has no main deck until it is built (the pool may already
+    // sit in the sideboard), so leave it unresolved for a later backfill.
+    if (!state.Items.Any(item => item.Region == (int)DeckRegion.MainDeck))
+      throw new InvalidOperationException(
+        "The event deck has no main deck cards yet.");
+
+    await using var scope = scopeFactory.CreateAsyncScope();
+    var context = scope.ServiceProvider.GetRequiredService<CollectionContext>();
+    await historyWriter.UpsertAccountAsync(context, identity, cancellationToken);
+    return await historyWriter.ReconcileAndGetRevisionAsync(
+      context,
+      identity.Id,
+      state,
+      DateTime.UtcNow,
+      cancellationToken);
+  }
+
   /// <summary>
   /// Creates or updates the desired Tracker-local deck state in Collection.db.
   /// The outbound reconciliation service owns the MTGO boundary.
@@ -803,7 +843,9 @@ public sealed class CollectionDeckService(
 
     var targetRevision = await context.CardGroupingRevisions
       .AsNoTracking()
-      .Where(r => r.Id == revisionId && r.CardGrouping.Kind == CardGroupingKind.Deck)
+      .Where(r => r.Id == revisionId &&
+        (r.CardGrouping.Kind == CardGroupingKind.Deck ||
+          r.CardGrouping.Kind == CardGroupingKind.EventDeck))
       .Select(r => new { r.CardGroupingId, r.Id })
       .FirstOrDefaultAsync(cancellationToken);
     if (targetRevision == null) return null;
@@ -994,7 +1036,8 @@ public sealed class CollectionDeckService(
       .Include(revision => revision.DeckEnrichment)
       .Where(revision => ids.Contains(revision.Id) &&
         revision.RevisionType != CardGroupingRevisionType.Deleted &&
-        revision.CardGrouping.Kind == CardGroupingKind.Deck)
+        (revision.CardGrouping.Kind == CardGroupingKind.Deck ||
+          revision.CardGrouping.Kind == CardGroupingKind.EventDeck))
       .ToListAsync(cancellationToken);
     if (targets.Count == 0) return new Dictionary<long, DeckRevisionView>();
 
@@ -1058,7 +1101,8 @@ public sealed class CollectionDeckService(
       .AsNoTracking()
       .Where(revision =>
         ids.Contains(revision.Id) &&
-        revision.CardGrouping.Kind == CardGroupingKind.Deck)
+        (revision.CardGrouping.Kind == CardGroupingKind.Deck ||
+          revision.CardGrouping.Kind == CardGroupingKind.EventDeck))
       .ToDictionaryAsync(
         revision => revision.Id,
         revision => revision.CardGroupingId,
@@ -1102,7 +1146,8 @@ public sealed class CollectionDeckService(
         .AnyAsync(
           revision =>
             revision.Id == revisionId &&
-            revision.CardGrouping.Kind == CardGroupingKind.Deck,
+            (revision.CardGrouping.Kind == CardGroupingKind.Deck ||
+              revision.CardGrouping.Kind == CardGroupingKind.EventDeck),
           cancellationToken);
       if (!isDeckRevision)
         throw new InvalidOperationException(

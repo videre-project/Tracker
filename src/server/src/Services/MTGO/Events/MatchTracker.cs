@@ -26,11 +26,15 @@ public class MatchTracker: IDisposable
   private readonly record struct CardIdPair(int Id, int Quantity);
 
   private readonly Match m_match;
+  private readonly int m_eventId;
   private readonly EventDatabaseWriter _dbWriter;
 
   private readonly object _lock = new();
   private readonly AutoResetEvent _deckChanged = new(false);
   private readonly ConcurrentQueue<List<CardEntry>> _sideboardChanges = new();
+  // The event's recorded main deck, used as the sideboarding baseline when the
+  // match has no registered deck. It cannot change during a match.
+  private Dictionary<int, int>? _eventMainDeck;
   private int _matchCompletedHandled = 0;
 
   /// <summary>
@@ -44,11 +48,19 @@ public class MatchTracker: IDisposable
     Match.DeckForSideboardingChanged.EnsureInitialize();
   }
 
+  /// <param name="match">The match to track.</param>
+  /// <param name="eventId">
+  /// The database ID of the event the match is recorded under: the parent
+  /// league or tournament, or the match itself for standalone matches.
+  /// </param>
+  /// <param name="dbWriter">The event database writer.</param>
   public MatchTracker(
     Match match,
+    int eventId,
     EventDatabaseWriter dbWriter)
   {
     m_match = match;
+    m_eventId = eventId;
     _dbWriter = dbWriter;
 
     match.OnGameStarted += Match_OnGameStarted;
@@ -74,8 +86,11 @@ public class MatchTracker: IDisposable
 
     // Backfill the deck if it wasn't available at event creation time.
     // For challenge/bot matches, DeckUsedToJoin is set asynchronously
-    // and may not be ready when TryAddEvent runs.
-    _dbWriter.TryBackfillEventDeck(m_match);
+    // and may not be ready when TryAddEvent runs. League and tournament
+    // matches are recorded under their parent event, so backfill that one;
+    // this also picks up Limited decks once they have been built.
+    _dbWriter.TryBackfillEventDeck(
+      GameAPIService.GetActiveEvent(m_eventId) ?? m_match);
 
     // Wait for the sideboard changes to be fully processed before writing.
     _deckChanged.WaitOne(100);
@@ -102,17 +117,22 @@ public class MatchTracker: IDisposable
     lock(_lock)
     {
       Log.Trace("Processing sideboarding changes for match {Id}", m_match.Id);
-      Deck? originalDeck = m_match.RegisteredDeck;
-      if (originalDeck == null)
-      {
-        Log.Error("Match {Id} has no registered deck.", m_match.Id);
-        return;
-      }
+      // MTGO never populates DeckUsedToJoin on league matches, and loses it if
+      // MTGO restarts, so fall back to the deck recorded for the event.
+      Deck? originalDeck = null;
+      try { originalDeck = m_match.RegisteredDeck; } catch { }
 
       // Convert decks to dictionaries for efficient lookup
-      Dictionary<int, int> originalMainboardQuantities = originalDeck
-        .GetCards(DeckRegion.MainDeck)
-        .ToDictionary(c => c.Id, c => c.Quantity);
+      Dictionary<int, int>? originalMainboardQuantities = originalDeck != null
+        ? originalDeck
+            .GetCards(DeckRegion.MainDeck)
+            .ToDictionary(c => c.Id, c => c.Quantity)
+        : (_eventMainDeck ??= _dbWriter.TryGetEventMainDeck(m_eventId));
+      if (originalMainboardQuantities == null)
+      {
+        Log.Error("Match {Id} has no registered or recorded deck.", m_match.Id);
+        return;
+      }
       Dictionary<int, int> newMainboardQuantities = deck
         .GetCards(DeckRegion.MainDeck)
         .ToDictionary(c => c.Id, c => c.Quantity);

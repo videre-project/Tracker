@@ -15,6 +15,13 @@ public enum CardGroupingKind
   Deck = 1,
   Binder = 2,
   Wishlist = 3,
+  /// <summary>
+  /// A Tracker-owned snapshot of the deck played in an event when MTGO does
+  /// not provide a saved collection deck (league decks, auto-swap clones,
+  /// Limited builds). Keyed by the event's database ID in NetDeckId, never
+  /// synced to MTGO, and not part of the collection scan.
+  /// </summary>
+  EventDeck = 4,
 }
 
 public enum DeckSyncOperation

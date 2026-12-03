@@ -104,6 +104,37 @@ public sealed class CollectionSnapshotReader
       items).Normalize();
   }
 
+  /// <summary>
+  /// Reads an MTGO event deck (a league deck, auto-swap clone, or Limited build)
+  /// as an event-scoped snapshot keyed by the event's database ID. These decks
+  /// have no positive NetDeckId, and some metadata may not be exposed, so the
+  /// metadata reads are best-effort.
+  /// </summary>
+  public CardGroupingState ReadEventDeck(Deck deck, int eventId)
+  {
+    if (eventId <= 0)
+      throw new ArgumentOutOfRangeException(nameof(eventId),
+        "Event decks require a positive event ID.");
+
+    var items = ReadItems(deck.GetItemSnapshot());
+
+    DateTime? timestamp = null;
+    string? name = null;
+    string? formatCode = null;
+    try { timestamp = deck.Timestamp; } catch { }
+    try { name = deck.Name; } catch { }
+    try { formatCode = deck.Format?.Code; } catch { }
+    if (timestamp == default(DateTime)) timestamp = null;
+
+    return new CardGroupingState(
+      CardGroupingKind.EventDeck,
+      eventId,
+      timestamp,
+      name,
+      formatCode,
+      items).Normalize();
+  }
+
   private static CardGroupingState ReadBinder(Binder binder)
   {
     IReadOnlyList<CardGroupingItemState> items =
