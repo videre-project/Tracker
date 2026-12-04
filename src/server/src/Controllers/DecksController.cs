@@ -434,13 +434,29 @@ public partial class DecksController : APIController
       return NotFound(new { error = $"Deck revision {revisionId} not found" });
     }
 
+    // Read the latest live revision and the editability in one query. Read-only
+    // mirrors CollectionDeckService.LoadMutableDeckAsync, which only accepts edits
+    // to saved decks that are not deleted or pending deletion (event decks are
+    // read-only snapshots; deleted decks stay viewable for older matches).
+    var groupingState = await collection.CardGroupings
+      .Where(grouping => grouping.Id == deck.CardGroupingId)
+      .Select(grouping => new
+      {
+        CurrentRevisionId = grouping.Revisions
+          .Where(revision => revision.RevisionType != CardGroupingRevisionType.Deleted)
+          .Select(revision => (long?)revision.Id)
+          .Max(),
+        IsReadOnly = grouping.Kind != CardGroupingKind.Deck ||
+          grouping.IsDeleted ||
+          grouping.PendingOperation == DeckSyncOperation.Delete,
+      })
+      .FirstOrDefaultAsync();
+
     return Ok(new DeckDetailDTO
     {
       RevisionId = deck.RevisionId,
-      CurrentRevisionId = await collection.CardGroupingRevisions
-        .Where(revision => revision.CardGroupingId == deck.CardGroupingId &&
-          revision.RevisionType != CardGroupingRevisionType.Deleted)
-        .Select(revision => (long?)revision.Id).MaxAsync() ?? deck.RevisionId,
+      CurrentRevisionId = groupingState?.CurrentRevisionId ?? deck.RevisionId,
+      IsReadOnly = groupingState?.IsReadOnly ?? true,
       NetDeckId = deck.NetDeckId,
       Name = deck.Name,
       Format = deck.Format,

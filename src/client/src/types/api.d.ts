@@ -4846,6 +4846,11 @@ export interface components {
              * @description The latest revision, used to prevent edits to an older immutable snapshot.
              */
             currentRevisionId: number;
+            /**
+             * @description True when the deck's cards cannot be edited: event deck snapshots, and
+             *     decks that were deleted or are pending deletion.
+             */
+            isReadOnly: boolean;
             /** Format: int32 */
             netDeckId: number;
             name: string;
