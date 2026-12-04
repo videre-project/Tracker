@@ -9,12 +9,12 @@ The package, public namespace, and assembly are named `MTGOTracker.Plugins`.
 
 | Component | Supported version |
 | --- | --- |
-| Tracker application | 0.4.0 |
+| Tracker application | 0.4.1 |
 | .NET SDK / target | .NET 10 / `net10.0-windows7.0` |
-| MTGOTracker.Plugins package | `0.1.0-preview.2` |
+| MTGOTracker.Plugins package | `0.1.0-preview.3` |
 | Manifest `apiVersion` | `1` |
 | API assembly version | `1.0.0.0` |
-| MTGOSDK package | `1.8.1.20261028` |
+| MTGOSDK package | `1.9.2.20261204` |
 | Runtime | Windows x64; the installed Tracker host supplies the runtime |
 
 Local plugins built against the earlier, unpublished `Tracker.Plugins` assembly

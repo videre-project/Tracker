@@ -5,8 +5,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <TrackerPluginsVersion Condition="'$(TrackerPluginsVersion)' == ''">0.1.0-preview.1</TrackerPluginsVersion>
-    <MTGOSDKVersion Condition="'$(MTGOSDKVersion)' == ''">1.8.0.20261018</MTGOSDKVersion>
+    <TrackerPluginsVersion Condition="'$(TrackerPluginsVersion)' == ''">0.1.0-preview.3</TrackerPluginsVersion>
+    <MTGOSDKVersion Condition="'$(MTGOSDKVersion)' == ''">1.9.2.20261204</MTGOSDKVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MTGOTracker.Plugins" Version="$(TrackerPluginsVersion)" />
