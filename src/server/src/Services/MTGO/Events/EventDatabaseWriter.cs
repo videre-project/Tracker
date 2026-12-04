@@ -230,41 +230,15 @@ public class EventDatabaseWriter(IServiceProvider serviceProvider) : DLRWrapper
   }
 
   /// <summary>
-  /// Picks the deck an event was played with: the saved deck the player joined
-  /// with when it has a NetDeckId, otherwise MTGO's league deck, otherwise the
-  /// registered deck as given (for example an auto-swap clone).
-  /// </summary>
-  private static Deck? SelectEventDeck(Event eventObj)
-  {
-    Deck? registered = null;
-    int registeredNetDeckId = 0;
-    try
-    {
-      registered = eventObj.RegisteredDeck;
-      registeredNetDeckId = registered?.NetDeckId ?? 0;
-    }
-    catch { }
-    if (registered != null && registeredNetDeckId > 0) return registered;
-
-    if (eventObj is League league)
-    {
-      try
-      {
-        if (league.ActiveDeck is Deck activeDeck) return activeDeck;
-      }
-      catch { }
-    }
-    return registered;
-  }
-
-  /// <summary>
   /// Resolves and stores the deck revision for an event that has none yet.
   /// Never throws: a deck that is not available yet (such as a Limited deck
   /// before it is built) is retried by the match tracker on each game start.
   /// </summary>
   private long? TryResolveEventDeck(Event eventObj, int eventId)
   {
-    Deck? deck = SelectEventDeck(eventObj);
+    Deck? deck = null;
+    try { deck = eventObj.RegisteredDeck; }
+    catch { }
     if (deck == null) return null;
 
     try

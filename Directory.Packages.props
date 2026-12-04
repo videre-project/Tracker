@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <PropertyGroup Label="SDKVersions">
-    <MTGOSDKVersion>1.8.1.20261028</MTGOSDKVersion>
+    <MTGOSDKVersion>1.9.2.20261204</MTGOSDKVersion>
   </PropertyGroup>
 
   <PropertyGroup Label="PluginVersions">

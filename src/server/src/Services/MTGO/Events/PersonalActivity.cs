@@ -40,12 +40,7 @@ internal static class PersonalActivity
         {
           Tournament tournament => ReadTournament(tournament, username),
           League league => ReadLeague(league, username),
-          Queue queue when !queue.IsCompleted => new(
-            $"queue-{queue.Id}", queue.Id, "queue", queue.Description,
-            queue.Format.ToString(), "registered", "Waiting for players",
-            DeckName: ReadOptional(() => queue.RegisteredDeck?.Name),
-            NetDeckId: ReadOptional(() => queue.RegisteredDeck?.NetDeckId),
-            IsDraft: ReadOptional(() => queue.EventStructure.IsDraft)),
+          Queue queue when !queue.IsCompleted => ReadQueue(queue),
           _ => null,
         };
         if (activity == null) continue;
@@ -65,11 +60,12 @@ internal static class PersonalActivity
         if (eventMatchIds.Contains(match.Id)) continue;
         var currentMatch = ReadMatch(match, username);
         if (currentMatch == null) continue;
+        var (deckName, netDeckId) = ReadDeck(match);
         string id = $"match-{match.Id}";
         activities[id] = new(id, match.Id, "match", match.Description,
           match.Format.ToString(), "active", currentMatch.Status, Match: currentMatch,
-          DeckName: ReadOptional(() => match.RegisteredDeck?.Name),
-          NetDeckId: ReadOptional(() => match.RegisteredDeck?.NetDeckId));
+          DeckName: deckName,
+          NetDeckId: netDeckId);
       }
       catch (Exception exception)
       {
@@ -108,14 +104,15 @@ internal static class PersonalActivity
       TournamentState.RoundInProgress => Math.Max(0, tournament.RoundNumber - 1),
       _ => 0,
     };
+    var (deckName, netDeckId) = ReadDeck(tournament);
     return new($"tournament-{tournament.Id}", tournament.Id, "tournament",
       tournament.Description, tournament.Format.ToString(), status,
       label, tournament.StartTime,
       registered ? null : ReadOptional(() => (DateTime?)tournament.RoundEndTime),
       tournament.RoundNumber, tournament.TotalRounds,
-      DeckName: ReadOptional(() => tournament.RegisteredDeck?.Name),
+      DeckName: deckName,
       Match: ReadMatch(tournament.ActiveMatch, username),
-      NetDeckId: ReadOptional(() => tournament.RegisteredDeck?.NetDeckId),
+      NetDeckId: netDeckId,
       EndTime: ReadOptional(() => (DateTime?)tournament.EndTime),
       IsDraft: ReadOptional(() => tournament.EventStructure.IsDraft),
       HasPlayoffs: ReadOptional(() => tournament.HasPlayoffs),
@@ -136,16 +133,36 @@ internal static class PersonalActivity
     if (completed) label = "Finished";
     else if (league.IsWaitingInMatchQueue) label = "Finding a match";
     else if (league.IsPaused) label = "Paused";
+    var (deckName, netDeckId) = ReadDeck(league);
     return new($"league-{league.Id}-{league.CourseId}", league.Id, "league", league.Name,
       league.Format.ToString(), completed ? "completed" : "active", label,
       TotalRounds: league.TotalMatches, Wins: league.Wins, Losses: league.Losses,
-      DeckName: ReadOptional(() => league.ActiveDeck?.Name ?? league.RegisteredDeck?.Name),
-      // A league's ActiveDeck never has a NetDeckId. The saved deck it was joined
-      // with does, but only until MTGO restarts; after that the deck resolves
-      // through the recorded event's DeckRevisionId instead.
+      DeckName: deckName,
       Match: match,
-      NetDeckId: ReadOptional(() => league.RegisteredDeck?.NetDeckId is int id and > 0 ? id : (int?)null),
+      NetDeckId: netDeckId,
       CourseId: league.CourseId);
+  }
+
+  private static PersonalActivityDTO ReadQueue(Queue queue)
+  {
+    var (deckName, netDeckId) = ReadDeck(queue);
+    return new($"queue-{queue.Id}", queue.Id, "queue", queue.Description,
+      queue.Format.ToString(), "registered", "Waiting for players",
+      DeckName: deckName,
+      NetDeckId: netDeckId,
+      IsDraft: ReadOptional(() => queue.EventStructure.IsDraft));
+  }
+
+  // Server-side event decks and auto-swap clones report NetDeckId == 0; only
+  // positive IDs map to a saved collection deck. After MTGO restarts, those
+  // decks resolve through the recorded event's DeckRevisionId instead.
+  private static (string? Name, int? NetDeckId) ReadDeck(Event playerEvent)
+  {
+    var deck = ReadOptional(() => playerEvent.RegisteredDeck);
+    if (deck == null) return (null, null);
+    return (
+      ReadOptional(() => deck.Name),
+      ReadOptional(() => deck.NetDeckId is int id and > 0 ? id : (int?)null));
   }
 
   private static PersonalMatchDTO? ReadMatch(Match? match, string username)
