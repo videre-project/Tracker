@@ -19,8 +19,8 @@ public class DeckDetailDTO
   /// </summary>
   public required long CurrentRevisionId { get; set; }
   /// <summary>
-  /// True when the deck's cards cannot be edited, such as an event deck
-  /// snapshot recorded for an MTGO event without a saved collection deck.
+  /// True when the deck's cards cannot be edited: event deck snapshots, and
+  /// decks that were deleted or are pending deletion.
   /// </summary>
   public required bool IsReadOnly { get; set; }
   public required int NetDeckId { get; set; }

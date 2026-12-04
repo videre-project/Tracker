@@ -191,8 +191,8 @@ export default function DeckEditor() {
   } = useDeckHistory(sidePanelView === "history" || historyDeck === deckRevisionId ? deckRevisionId : null)
   const mutationRevisionId = detail?.currentRevisionId
   const isCurrentRevision = mutationRevisionId === detail?.revisionId && detail != null && !detailLoading && selectedRevisionId == null && !isMutating
-  // Event decks are read-only snapshots of what was played: their cards can't be
-  // edited or deleted, but the archetype is Tracker metadata and stays editable.
+  // Read-only decks (event deck snapshots, deleted decks) can't have their cards
+  // edited or be deleted, but the archetype is Tracker metadata and stays editable.
   const canEdit = isCurrentRevision && detail?.isReadOnly !== true
 
   useEffect(() => {
@@ -566,7 +566,7 @@ export default function DeckEditor() {
           onClick={handleDeleteDeck}
           disabled={!canEdit}
           className="h-4 w-4 p-0 text-muted-foreground/40 transition-colors hover:text-destructive disabled:cursor-not-allowed disabled:opacity-30"
-          title={detail?.isReadOnly ? "Event decks are read-only" : "Delete deck"}
+          title={detail?.isReadOnly ? "This deck is read-only" : "Delete deck"}
           aria-label="Delete deck"
         >
           <Trash2 className="h-3.5 w-3.5 shrink-0 translate-y-px" />

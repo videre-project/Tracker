@@ -4847,8 +4847,8 @@ export interface components {
              */
             currentRevisionId: number;
             /**
-             * @description True when the deck's cards cannot be edited, such as an event deck
-             *     snapshot recorded for an MTGO event without a saved collection deck.
+             * @description True when the deck's cards cannot be edited: event deck snapshots, and
+             *     decks that were deleted or are pending deletion.
              */
             isReadOnly: boolean;
             /** Format: int32 */
